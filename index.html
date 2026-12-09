@@ -53,6 +53,13 @@
   <h1>Reales → Pesos y Dólares</h1>
 
   <div class="card">
+    <div class="big main">
+      <div class="name">Dólar oficial hoy<small id="of-fecha">cargando…</small></div>
+      <div class="val" id="of-venta">–</div>
+    </div>
+  </div>
+
+  <div class="card">
     <label for="brl">Precio en reales</label>
     <div class="input-wrap">
       <span>R$</span>
@@ -69,24 +76,20 @@
 
   <div class="card" id="ars-list">
     <div class="big main">
-      <div class="name">Pesos – Tarjeta<small>dólar tarjeta (con impuestos)</small></div>
-      <div class="val" id="ars-tarjeta">–</div>
-    </div>
-    <div class="big">
-      <div class="name">Pesos – Blue<small>dólar blue</small></div>
-      <div class="val" id="ars-blue">–</div>
-    </div>
-    <div class="big">
-      <div class="name">Pesos – MEP<small>dólar bolsa</small></div>
-      <div class="val" id="ars-bolsa">–</div>
-    </div>
-    <div class="big">
-      <div class="name">Pesos – Oficial<small>dólar oficial</small></div>
+      <div class="name">Pesos – Oficial<small id="r-oficial">dólar oficial</small></div>
       <div class="val" id="ars-oficial">–</div>
     </div>
     <div class="big">
-      <div class="name">Pesos – Real oficial<small>cotización directa BRL/ARS</small></div>
-      <div class="val" id="ars-brl">–</div>
+      <div class="name">Pesos – Tarjeta<small id="r-tarjeta">dólar tarjeta</small></div>
+      <div class="val" id="ars-tarjeta">–</div>
+    </div>
+    <div class="big">
+      <div class="name">Pesos – Blue<small id="r-blue">dólar blue</small></div>
+      <div class="val" id="ars-blue">–</div>
+    </div>
+    <div class="big">
+      <div class="name">Pesos – MEP<small id="r-bolsa">dólar MEP</small></div>
+      <div class="val" id="ars-bolsa">–</div>
     </div>
   </div>
 
@@ -101,8 +104,8 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const CACHE_KEY = 'cotizaciones-v1';
-let rates = null; // { brlUsd, dolares: {casa: venta}, brlArs, fecha }
+const CACHE_KEY = 'cotizaciones-v2';
+let rates = null; // { brlUsd, dolares: {casa: venta}, fecha }
 
 const fmtARS = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
 const fmtUSD = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'USD', currencyDisplay: 'code', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -121,23 +124,31 @@ function render() {
   const brl = parseAmount($('brl').value);
   const set = (id, txt) => { $(id).textContent = txt; };
   if (!rates || !isFinite(brl)) {
-    ['usd', 'ars-tarjeta', 'ars-blue', 'ars-bolsa', 'ars-oficial', 'ars-brl'].forEach(id => set(id, '–'));
+    ['usd', 'ars-oficial', 'ars-tarjeta', 'ars-blue', 'ars-bolsa'].forEach(id => set(id, '–'));
     return;
   }
   const usd = brl * rates.brlUsd;
   set('usd', fmtUSD.format(usd));
-  for (const casa of ['tarjeta', 'blue', 'bolsa', 'oficial']) {
+  for (const casa of ['oficial', 'tarjeta', 'blue', 'bolsa']) {
     const v = rates.dolares[casa];
     set('ars-' + casa, v ? fmtARS.format(usd * v) : 'sin dato');
   }
-  set('ars-brl', rates.brlArs ? fmtARS.format(brl * rates.brlArs) : 'sin dato');
 }
 
 function showRates(fromCache) {
+  const nombres = { oficial: 'dólar oficial', tarjeta: 'dólar tarjeta', blue: 'dólar blue', bolsa: 'dólar MEP' };
+  for (const casa in nombres) {
+    const v = rates.dolares[casa];
+    $('r-' + casa).textContent = nombres[casa] + (v ? ' a $' + fmtRate.format(v) : '');
+  }
+  const of = rates.dolares.oficial;
+  $('of-venta').textContent = of ? '$ ' + fmtRate.format(of) : 'sin dato';
+  const ofFecha = rates.oficialFecha ? new Date(rates.oficialFecha).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' }) : '';
+  $('of-fecha').textContent = 'venta' + (rates.oficialCompra ? ' · compra $' + fmtRate.format(rates.oficialCompra) : '') + (ofFecha ? ' · al ' + ofFecha : '');
   const d = new Date(rates.fecha);
   const when = d.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   $('rates').innerHTML =
-    `1 R$ = ${fmtRate.format(rates.brlUsd)} USD · USD tarjeta $${fmtRate.format(rates.dolares.tarjeta || 0)}<br>` +
+    `1 R$ = ${fmtRate.format(rates.brlUsd)} USD<br>` +
     `Actualizado: ${when}${fromCache ? ' (guardado)' : ''}`;
 }
 
@@ -151,14 +162,14 @@ async function load() {
   $('refresh').disabled = true;
   $('rates').textContent = 'Cargando cotizaciones…';
   try {
-    const [fx, dolares, brl] = await Promise.all([
+    const [fx, dolares] = await Promise.all([
       getJSON('https://open.er-api.com/v6/latest/BRL'),
       getJSON('https://dolarapi.com/v1/dolares'),
-      getJSON('https://dolarapi.com/v1/cotizaciones/brl').catch(() => null),
     ]);
     const map = {};
     dolares.forEach(d => { map[d.casa] = d.venta; });
-    rates = { brlUsd: fx.rates.USD, dolares: map, brlArs: brl ? brl.venta : null, fecha: Date.now() };
+    const of = dolares.find(d => d.casa === 'oficial') || {};
+    rates = { brlUsd: fx.rates.USD, dolares: map, oficialCompra: of.compra, oficialFecha: of.fechaActualizacion, fecha: Date.now() };
     localStorage.setItem(CACHE_KEY, JSON.stringify(rates));
     $('warn').classList.add('hidden');
     showRates(false);
