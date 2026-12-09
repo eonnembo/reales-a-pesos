@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Reales a Pesos</title>
+<meta name="theme-color" content="#0f5132">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Reales">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  :root {
+    --bg: #f4f6f3; --card: #ffffff; --ink: #14201a; --muted: #5f6b64;
+    --line: #e2e7e3; --accent: #0f7a4a; --accent-ink: #ffffff; --warn: #9a5b00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0e1411; --card: #17201b; --ink: #e9efeb; --muted: #95a39b;
+            --line: #26322b; --accent: #2fb877; --accent-ink: #06150d; --warn: #f0b45a; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 480px; margin: 0 auto;
+    padding: calc(env(safe-area-inset-top) + 20px) 16px calc(env(safe-area-inset-bottom) + 24px); }
+  h1 { font-size: 20px; margin: 0 0 16px; font-weight: 650; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .input-wrap { display: flex; align-items: center; gap: 8px; border: 2px solid var(--accent);
+    border-radius: 12px; padding: 4px 12px; }
+  .input-wrap span { font-size: 26px; font-weight: 600; color: var(--muted); }
+  input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink);
+    font-size: 34px; font-weight: 650; padding: 8px 0; font-variant-numeric: tabular-nums; }
+  .big { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0;
+    border-bottom: 1px solid var(--line); }
+  .big:last-child { border-bottom: 0; }
+  .big .name { font-size: 15px; }
+  .big .name small { display: block; color: var(--muted); font-size: 12px; }
+  .big .val { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
+  .big.main .val { font-size: 28px; color: var(--accent); }
+  .meta { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  button { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 10px;
+    padding: 10px 14px; font-size: 14px; font-weight: 600; }
+  .warn { color: var(--warn); font-size: 13px; margin-top: 8px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Reales → Pesos y Dólares</h1>
+
+  <div class="card">
+    <label for="brl">Precio en reales</label>
+    <div class="input-wrap">
+      <span>R$</span>
+      <input id="brl" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" autofocus>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="big main">
+      <div class="name">Dólares<small>USD (mercado)</small></div>
+      <div class="val" id="usd">–</div>
+    </div>
+  </div>
+
+  <div class="card" id="ars-list">
+    <div class="big main">
+      <div class="name">Pesos – Tarjeta<small>dólar tarjeta (con impuestos)</small></div>
+      <div class="val" id="ars-tarjeta">–</div>
+    </div>
+    <div class="big">
+      <div class="name">Pesos – Blue<small>dólar blue</small></div>
+      <div class="val" id="ars-blue">–</div>
+    </div>
+    <div class="big">
+      <div class="name">Pesos – MEP<small>dólar bolsa</small></div>
+      <div class="val" id="ars-bolsa">–</div>
+    </div>
+    <div class="big">
+      <div class="name">Pesos – Oficial<small>dólar oficial</small></div>
+      <div class="val" id="ars-oficial">–</div>
+    </div>
+    <div class="big">
+      <div class="name">Pesos – Real oficial<small>cotización directa BRL/ARS</small></div>
+      <div class="val" id="ars-brl">–</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="meta">
+      <div id="rates">Cargando cotizaciones…</div>
+      <button id="refresh">Actualizar</button>
+    </div>
+    <div class="warn hidden" id="warn"></div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const CACHE_KEY = 'cotizaciones-v1';
+let rates = null; // { brlUsd, dolares: {casa: venta}, brlArs, fecha }
+
+const fmtARS = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
+const fmtUSD = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'USD', currencyDisplay: 'code', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtRate = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 });
+
+function parseAmount(s) {
+  s = s.trim().replace(/\s/g, '');
+  if (!s) return NaN;
+  // Acepta "1.234,56", "1234,56", "1234.56"
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if ((s.match(/\./g) || []).length > 1) s = s.replace(/\./g, '');
+  return parseFloat(s);
+}
+
+function render() {
+  const brl = parseAmount($('brl').value);
+  const set = (id, txt) => { $(id).textContent = txt; };
+  if (!rates || !isFinite(brl)) {
+    ['usd', 'ars-tarjeta', 'ars-blue', 'ars-bolsa', 'ars-oficial', 'ars-brl'].forEach(id => set(id, '–'));
+    return;
+  }
+  const usd = brl * rates.brlUsd;
+  set('usd', fmtUSD.format(usd));
+  for (const casa of ['tarjeta', 'blue', 'bolsa', 'oficial']) {
+    const v = rates.dolares[casa];
+    set('ars-' + casa, v ? fmtARS.format(usd * v) : 'sin dato');
+  }
+  set('ars-brl', rates.brlArs ? fmtARS.format(brl * rates.brlArs) : 'sin dato');
+}
+
+function showRates(fromCache) {
+  const d = new Date(rates.fecha);
+  const when = d.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  $('rates').innerHTML =
+    `1 R$ = ${fmtRate.format(rates.brlUsd)} USD · USD tarjeta $${fmtRate.format(rates.dolares.tarjeta || 0)}<br>` +
+    `Actualizado: ${when}${fromCache ? ' (guardado)' : ''}`;
+}
+
+async function getJSON(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+
+async function load() {
+  $('refresh').disabled = true;
+  $('rates').textContent = 'Cargando cotizaciones…';
+  try {
+    const [fx, dolares, brl] = await Promise.all([
+      getJSON('https://open.er-api.com/v6/latest/BRL'),
+      getJSON('https://dolarapi.com/v1/dolares'),
+      getJSON('https://dolarapi.com/v1/cotizaciones/brl').catch(() => null),
+    ]);
+    const map = {};
+    dolares.forEach(d => { map[d.casa] = d.venta; });
+    rates = { brlUsd: fx.rates.USD, dolares: map, brlArs: brl ? brl.venta : null, fecha: Date.now() };
+    localStorage.setItem(CACHE_KEY, JSON.stringify(rates));
+    $('warn').classList.add('hidden');
+    showRates(false);
+  } catch (e) {
+    const cached = localStorage.getItem(CACHE_KEY);
+    if (cached) {
+      rates = JSON.parse(cached);
+      showRates(true);
+      $('warn').textContent = 'Sin conexión: uso la última cotización guardada.';
+    } else {
+      $('rates').textContent = 'No se pudieron cargar las cotizaciones.';
+      $('warn').textContent = 'Revisá la conexión a internet y tocá Actualizar.';
+    }
+    $('warn').classList.remove('hidden');
+  }
+  $('refresh').disabled = false;
+  render();
+}
+
+$('brl').addEventListener('input', render);
+$('refresh').addEventListener('click', load);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && rates && Date.now() - rates.fecha > 10 * 60 * 1000) load();
+});
+load();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
